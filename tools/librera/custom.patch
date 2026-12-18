@@ -1,5 +1,4 @@
 diff --git a/.gitignore b/.gitignore
-index 5daaf6a..5b5913c 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -9,6 +9,7 @@
@@ -11,11 +10,10 @@ index 5daaf6a..5b5913c 100644
  /Builder/bin/
  /pro/bin/
 diff --git a/Builder/all-release.sh b/Builder/all-release.sh
-index 779e5ae..9b7b4e8 100755
 --- a/Builder/all-release.sh
 +++ b/Builder/all-release.sh
-@@ -1,10 +1,10 @@
- #!/usr/bin/env bash
+@@ -12,10 +12,10 @@
+ trap print_build_time EXIT
  
 -# The whole release, built on the MuPDF there is a link script for: ./all-release.sh 1.28.5
 -# (or through all-release-1.28.5.sh). The MuPDF version is written beside the builds.
@@ -29,7 +27,7 @@ index 779e5ae..9b7b4e8 100755
    exit 1
  fi
  
-@@ -24,7 +24,6 @@ fi
+@@ -47,7 +47,6 @@ fi
  ####################################
  
  ./link_to_mupdf_$MUPDF.sh || exit 1
@@ -37,7 +35,7 @@ index 779e5ae..9b7b4e8 100755
  cd ../
  
  # One gradle run at a time, and nothing is built until the raised version is on disk.
-@@ -94,9 +93,14 @@ else
+@@ -133,9 +132,14 @@ else
    OBJCOPY="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy"
  fi
  SYMBOLS=$(mktemp -d)
@@ -54,10 +52,9 @@ index 779e5ae..9b7b4e8 100755
    done
  done
 diff --git a/Builder/build-librera-beta.sh b/Builder/build-librera-beta.sh
-index 51defa6..509e705 100755
 --- a/Builder/build-librera-beta.sh
 +++ b/Builder/build-librera-beta.sh
-@@ -32,11 +32,10 @@ else
+@@ -55,11 +55,10 @@ else
  fi
  
  
@@ -131,11 +128,11 @@ index 0000000..66a8030
 +
 +include $(BUILD_SHARED_LIBRARY)
 diff --git a/Builder/jni/libmupdf_librera_1_28_6.c b/Builder/jni/libmupdf_librera_1_28_6.c
-index 89e6dd4..6c5e73e 100644
 --- a/Builder/jni/libmupdf_librera_1_28_6.c
 +++ b/Builder/jni/libmupdf_librera_1_28_6.c
-@@ -9,8 +9,8 @@
+@@ -9,9 +9,9 @@
  #include <string.h>
+ #include <limits.h>
  #include <unistd.h>
  
 -#include "../ebookdroid.h"
@@ -145,7 +142,7 @@ index 89e6dd4..6c5e73e 100644
  #include "mupdf/fitz.h"
  #include "mupdf/pdf.h"
  #include "androidfonts.h"
-@@ -405,8 +405,20 @@ JNIEXPORT jlong
+@@ -406,8 +406,20 @@ JNIEXPORT jlong
          mupdf_throw_exception(env, "Out of Memory");
          goto cleanup;
      }
@@ -375,7 +372,6 @@ index 0000000..3058920
 +PY
 +echo "Native libraries: $OUTPUT/libs"
 diff --git a/app/build.gradle b/app/build.gradle
-index 3e53dca..7b2a5a0 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -4,6 +4,39 @@ plugins {
@@ -406,9 +402,9 @@ index 3e53dca..7b2a5a0 100644
 +    }
 +    if (buildFromMuPdfFork && task.name.startsWith("merge")
 +            && (task.name.endsWith("NativeLibs") || task.name.endsWith("JniLibFolders"))) {
-+        if (task.name.contains("JS")) {
-+            // JS packaging shares liblame with native variants. Order combined builds
-+            // without requiring MuPDF when only a JS variant was requested.
++        if (task.name.startsWith("mergeFdroidW") || task.name.startsWith("mergeProW")) {
++            // WebView packaging shares native libraries with MuPDF variants. Order combined builds
++            // without requiring MuPDF when only a WebView variant was requested.
 +            task.mustRunAfter(buildMuPdfFork)
 +        } else {
 +            task.dependsOn(buildMuPdfFork)
@@ -426,26 +422,27 @@ index 3e53dca..7b2a5a0 100644
      }
  
      configurations {
-@@ -155,6 +189,7 @@ android {
+@@ -156,6 +190,7 @@ android {
              dimension = "version"
              applicationId = "com.foobnix.pro.pdf.reader"
              manifestPlaceholders = [
 +                    mupdfImagesEnabled: "false",
-                     appName      : "Librera FD-JS",
+                     appName      : "LibreraW FD",
                      appIcon      : "@mipmap/icon_pdf_pro",
                      appRoundIcon : "@mipmap/icon_pdf_pro",
-@@ -168,15 +203,18 @@ android {
+@@ -169,16 +204,19 @@ android {
              ]
-             versionNameSuffix = '-fdroid-js'
+             versionNameSuffix = '-fdroid-webview'
          }
 +        // All flavors are configured even for F-Droid-only builds, so their
 +        // unused Drive/AdMob credentials must be optional.
-         proJS {
+         proW {
+             minSdk = libs.versions.minSdkWebView.get().toInteger()
              dimension = "version"
              applicationId = "com.foobnix.pro.pdf.reader"
              manifestPlaceholders = [
 +                    mupdfImagesEnabled: "false",
-                     appName      : "Librera PRO-JS",
+                     appName      : "LibreraW PRO",
                      appIcon      : "@mipmap/icon_pdf_pro",
                      appRoundIcon : "@mipmap/icon_pdf_pro",
                      appWebClientId: project.findProperty("appWebClientId") ?: "",
@@ -454,7 +451,7 @@ index 3e53dca..7b2a5a0 100644
                      admobAppId   : "",
                      admobBannerId: "",
                      admobFullId  : "",
-@@ -193,11 +231,11 @@ android {
+@@ -195,11 +233,11 @@ android {
                      appIcon      : "@mipmap/icon_pdf_reader",
                      appRoundIcon : "@mipmap/icon_pdf_reader",
                      appWebClientId: project.findProperty("appWebClientId") ?: "",
@@ -471,7 +468,7 @@ index 3e53dca..7b2a5a0 100644
                      appSafeMode  : "false"
              ]
          }
-@@ -210,7 +248,7 @@ android {
+@@ -212,7 +250,7 @@ android {
                      appIcon      : "@mipmap/icon_pdf_pro",
                      appRoundIcon : "@mipmap/icon_pdf_pro",
                      appWebClientId: project.findProperty("appWebClientId") ?: "",
@@ -480,7 +477,7 @@ index 3e53dca..7b2a5a0 100644
                      admobAppId   : "",
                      admobBannerId: "",
                      admobFullId  : "",
-@@ -226,11 +264,11 @@ android {
+@@ -228,11 +266,11 @@ android {
                      appIcon      : "@mipmap/icon_pdf_classic",
                      appRoundIcon : "@mipmap/launcher_classic",
                      appWebClientId: project.findProperty("appWebClientId") ?: "",
@@ -497,7 +494,7 @@ index 3e53dca..7b2a5a0 100644
                      appSafeMode  : "true"
              ]
          }
-@@ -242,11 +280,11 @@ android {
+@@ -244,11 +282,11 @@ android {
                      appIcon      : "@mipmap/icon_pdf_droid",
                      appRoundIcon : "@mipmap/launcher_droid",
                      appWebClientId: project.findProperty("appWebClientId") ?: "",
@@ -514,7 +511,7 @@ index 3e53dca..7b2a5a0 100644
                      appSafeMode  : "false"
              ]
          }
-@@ -258,11 +296,11 @@ android {
+@@ -260,11 +298,11 @@ android {
                      appIcon      : "@mipmap/icon_pdf_2",
                      appRoundIcon : "@mipmap/launcher_pdf_v2",
                      appWebClientId: project.findProperty("appWebClientId") ?: "",
@@ -531,7 +528,7 @@ index 3e53dca..7b2a5a0 100644
                      appSafeMode  : "false"
              ]
          }
-@@ -274,11 +312,11 @@ android {
+@@ -276,11 +314,11 @@ android {
                      appIcon      : "@mipmap/icon_tts_reader_app",
                      appRoundIcon : "@mipmap/launcher_tts_reader_app",
                      appWebClientId: project.findProperty("appWebClientId") ?: "",
@@ -548,7 +545,7 @@ index 3e53dca..7b2a5a0 100644
                      appSafeMode  : "false"
              ]
          }
-@@ -290,11 +328,11 @@ android {
+@@ -292,11 +330,11 @@ android {
                      appIcon      : "@mipmap/icon_epub_reader",
                      appRoundIcon : "@mipmap/launcher_epub_reader",
                      appWebClientId: project.findProperty("appWebClientId") ?: "",
@@ -581,10 +578,9 @@ index 0000000..bede386
 +grayscale. `Builder/tests/NativeImageSmoke.java` exercises the production JNI
 +bridge against them on a host JVM.
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index e4362d7..32753b6 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -248,6 +248,22 @@
+@@ -263,6 +263,22 @@
          </activity>
  
  
@@ -608,7 +604,6 @@ index e4362d7..32753b6 100644
              android:name="com.foobnix.pdf.search.activity.HorizontalViewActivity"
              android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
 diff --git a/app/src/main/assets/licenses.html b/app/src/main/assets/licenses.html
-index 7065b61..c4a4cac 100644
 --- a/app/src/main/assets/licenses.html
 +++ b/app/src/main/assets/licenses.html
 @@ -30,15 +30,23 @@ code { font-size: 11px; }
@@ -974,7 +969,6 @@ index 0000000..6c7c5be
 +
 +--------------------------------------------------------------------------------
 diff --git a/app/src/main/java/com/BaseExtractor.java b/app/src/main/java/com/BaseExtractor.java
-index a7d940e..32f8a09 100644
 --- a/app/src/main/java/com/BaseExtractor.java
 +++ b/app/src/main/java/com/BaseExtractor.java
 @@ -24,8 +24,11 @@ import java.io.ByteArrayInputStream;
@@ -1036,7 +1030,6 @@ index a7d940e..32f8a09 100644
              options.inJustDecodeBounds = false;
              LOG.d("inSampleSize", options.inSampleSize);
 diff --git a/app/src/main/java/com/foobnix/ext/HtmlToEpub.java b/app/src/main/java/com/foobnix/ext/HtmlToEpub.java
-index 2458de9..ce105f8 100644
 --- a/app/src/main/java/com/foobnix/ext/HtmlToEpub.java
 +++ b/app/src/main/java/com/foobnix/ext/HtmlToEpub.java
 @@ -66,6 +66,7 @@ public class HtmlToEpub {
@@ -1048,10 +1041,9 @@ index 2458de9..ce105f8 100644
          MIME.put("tif", "image/tiff");
          MIME.put("tiff", "image/tiff");
 diff --git a/app/src/main/java/com/foobnix/pdf/info/ExtUtils.java b/app/src/main/java/com/foobnix/pdf/info/ExtUtils.java
-index 06aea6e..259658f 100644
 --- a/app/src/main/java/com/foobnix/pdf/info/ExtUtils.java
 +++ b/app/src/main/java/com/foobnix/pdf/info/ExtUtils.java
-@@ -108,8 +108,12 @@ public class ExtUtils {
+@@ -107,8 +107,12 @@ public class ExtUtils {
      public static final String REFLOW_HTML = "-reflow.html";
      public final static List<String> otherExts = Arrays.asList(AppState.OTHER_BOOK_EXT);
      public final static List<String> lirbeExt = Arrays.asList(AppState.LIBRE_EXT);
@@ -1067,10 +1059,9 @@ index 06aea6e..259658f 100644
      public final static List<String> browseExts = BookType.getAllSupportedExtensions();
      public final static List<String> AUDIO = Arrays.asList(".mp3", ".mp4", ".wav", ".ogg", ".m4a", ".m4b", ".flac");
 diff --git a/app/src/main/java/com/foobnix/sys/ImageExtractor.java b/app/src/main/java/com/foobnix/sys/ImageExtractor.java
-index 9eea6fc..c1954e5 100644
 --- a/app/src/main/java/com/foobnix/sys/ImageExtractor.java
 +++ b/app/src/main/java/com/foobnix/sys/ImageExtractor.java
-@@ -679,7 +679,12 @@ public class ImageExtractor {
+@@ -911,7 +911,12 @@ public class ImageExtractor {
              // uri = uri.replace("data:image/gif;base64,", "");
              uri = uri.substring(uri.indexOf(",") + 1);
              LOG.d("Load image data ", uri);
@@ -1084,7 +1075,7 @@ index 9eea6fc..c1954e5 100644
          }
          if (imageUri.startsWith("assets:")) {
              return LibreraApp.context.getResources().getAssets().open(imageUri.replace("assets://", ""));
-@@ -703,6 +708,13 @@ public class ImageExtractor {
+@@ -935,6 +940,13 @@ public class ImageExtractor {
  
              if (ExtUtils.isExteralSD(path)) {
                  if (ExtUtils.isImagePath(path)) {
@@ -1195,10 +1186,9 @@ index 0000000..5bde10c
 +    }
 +}
 diff --git a/app/src/main/java/com/foobnix/sys/LibreraAppGlideModule.java b/app/src/main/java/com/foobnix/sys/LibreraAppGlideModule.java
-index 4cd5cfa..7f734a4 100644
 --- a/app/src/main/java/com/foobnix/sys/LibreraAppGlideModule.java
 +++ b/app/src/main/java/com/foobnix/sys/LibreraAppGlideModule.java
-@@ -221,6 +221,12 @@ public class LibreraAppGlideModule extends AppGlideModule {
+@@ -271,6 +271,12 @@ public class LibreraAppGlideModule extends AppGlideModule {
  
      @Override
      public void registerComponents(Context context, Glide glide, Registry registry) {
@@ -1211,7 +1201,7 @@ index 4cd5cfa..7f734a4 100644
          //registry.append(Bitmap.class, new BitmapEncoder(glide.getArrayPool()));
          //registry.prepend(Bitmap.class, new BitmapEncoder(glide.getArrayPool()));
          // Pictures off the network are fetched with the catalogues' own client, in place of
-@@ -243,4 +249,4 @@ public class LibreraAppGlideModule extends AppGlideModule {
+@@ -293,4 +299,4 @@ public class LibreraAppGlideModule extends AppGlideModule {
      }
  
  
@@ -1219,7 +1209,6 @@ index 4cd5cfa..7f734a4 100644
 \ No newline at end of file
 +}
 diff --git a/app/src/main/java/org/ebookdroid/BookType.java b/app/src/main/java/org/ebookdroid/BookType.java
-index 3d9d3f7..ceac61b 100644
 --- a/app/src/main/java/org/ebookdroid/BookType.java
 +++ b/app/src/main/java/org/ebookdroid/BookType.java
 @@ -48,6 +48,9 @@ public enum BookType {

@@ -30,9 +30,9 @@ diff --git a/Makefile b/Makefile
 index 5907169e9d85..11ada40b4234 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -452,6 +452,29 @@ $(OUT)/storytest: docs/examples/storytest.c $(MUPDF_LIB) $(THIRD_LIB)
- $(OUT)/searchtest: docs/examples/searchtest.c $(MUPDF_LIB) $(THIRD_LIB)
- 	$(LINK_CMD) $(CFLAGS) $(THIRD_LIBS)
+@@ -457,6 +457,29 @@ $(OUT)/lockingtest: docs/examples/lockingtest.c $(MUPDF_LIB) $(THIRD_LIB) $(THREAD_LIB)
+ $(OUT)/lockingtest2: docs/examples/lockingtest2.c $(MUPDF_LIB) $(THIRD_LIB) $(THREAD_LIB)
+ 	$(LINK_CMD) $(CFLAGS) $(THREADING_CFLAGS) $(THREADING_LIBS) $(THIRD_LIBS) $(THREAD_LIB)
  
 +# --- Image regression tests ---
 +
