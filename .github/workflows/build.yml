@@ -93,6 +93,8 @@ jobs:
     if: ${{ !cancelled() && (needs.reserve_source.result == 'success' || needs.reserve_source.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    outputs:
+      release_check: ${{ steps.release_check.outputs.result }}
     # Keep environment-scoped Android signing secrets and approval rules,
     # but do not record compilation jobs as deployments.
     environment:
@@ -241,7 +243,22 @@ jobs:
           SELECTED_REF: ${{ inputs.upstream_ref }}
         run: bash scripts/run.sh "$SELECTED_TOOL" "$SELECTED_TARGET" "$SELECTED_REF"
 
+      - name: Check for an existing release of this build
+        if: ${{ inputs.publish_release && !inputs.prepare_only }}
+        id: release_check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ needs.reserve_source.outputs.branch }}
+          SELECTED_TOOL: ${{ steps.select.outputs.tool }}
+          SELECTED_TARGET: ${{ steps.select.outputs.target }}
+        run: |
+          if ! bash scripts/publish-release.sh --check; then
+            echo '::warning::Release check failed. Uploading the artifact for the release job to retry.'
+          fi
+
       - name: Upload build artifact
+        if: ${{ steps.release_check.outputs.result != 'existing-release-verified' }}
         uses: actions/upload-artifact@v4
         with:
           name: toolbox-${{ steps.select.outputs.tool }}-${{ steps.select.outputs.target }}-${{ github.run_id }}
@@ -257,8 +274,8 @@ jobs:
       actions: read
       contents: write
     steps:
-      # Resolve from the validated workflow input, not the signing job's outputs:
-      # GitHub can suppress outputs that happen to match a signing secret.
+      # Resolve names from the workflow input. Only the fixed release check
+      # result is passed from the build job, which can have signing secrets.
       - name: Resolve release artifact name
         id: select
         shell: bash
@@ -274,6 +291,7 @@ jobs:
           echo "tool=$tool" >> "$GITHUB_OUTPUT"
           echo "target=$target" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
+        if: ${{ needs.build.outputs.release_check != 'existing-release-verified' }}
         with:
           name: toolbox-${{ steps.select.outputs.tool }}-${{ steps.select.outputs.target }}-${{ github.run_id }}
           path: dist/
@@ -289,4 +307,10 @@ jobs:
           SOURCE_BRANCH: ${{ needs.reserve_source.outputs.branch }}
           SELECTED_TOOL: ${{ steps.select.outputs.tool }}
           SELECTED_TARGET: ${{ steps.select.outputs.target }}
-        run: bash release-source/scripts/publish-release.sh
+          RELEASE_CHECK: ${{ needs.build.outputs.release_check }}
+        run: |
+          if [[ "$RELEASE_CHECK" == existing-release-verified ]]; then
+            bash release-source/scripts/publish-release.sh --cleanup
+          else
+            bash release-source/scripts/publish-release.sh
+          fi

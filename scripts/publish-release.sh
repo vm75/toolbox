@@ -1,14 +1,40 @@
 #!/usr/bin/env bash
-# Publish a versioned tag at the exact source commit, never move an existing tag.
+# Publish a versioned tag on a freshly dated commit with the build's exact tree.
 set -Eeuo pipefail
+unset CDPATH
+mode="${1:-publish}"
+case "$mode" in
+  publish|--check|--cleanup) ;;
+  *) exit 2 ;;
+esac
 : "${GITHUB_REPOSITORY:?}" "${GITHUB_SHA:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${RUNNER_TEMP:?}"
 : "${SELECTED_TOOL:?}" "${SELECTED_TARGET:?}" "${SOURCE_BRANCH:?}"
 tool="$SELECTED_TOOL" target="$SELECTED_TARGET"
 [[ "$tool" =~ ^[a-z0-9-]+$ && "$target" =~ ^[a-z0-9-]+$ ]] || exit 2
 api="repos/$GITHUB_REPOSITORY"
 [[ "$SOURCE_BRANCH" == "toolbox-builds/r$GITHUB_RUN_ID-a"* ]] || exit 2
-actual="$(gh api "$api/git/ref/heads/$SOURCE_BRANCH" --jq .object.sha)"
-[[ "$actual" == "$GITHUB_SHA" ]] || { echo "Source reservation no longer points to build commit" >&2; exit 1; }
+reserved_commit="$(gh api "$api/git/ref/heads/$SOURCE_BRANCH" --jq .object.sha)"
+source_tree="$(gh api "$api/git/commits/$GITHUB_SHA" --jq .tree.sha)"
+[[ "$source_tree" =~ ^[0-9a-f]{40}$ ]] || { echo "Missing build commit tree" >&2; exit 1; }
+is_release_commit() {
+  gh api "$api/git/commits/$1" | jq -e --arg source "$GITHUB_SHA" --arg tree "$source_tree" \
+    '.tree.sha == $tree and [.parents[].sha] == [$source]' >/dev/null
+}
+release_commit=""
+if [[ "$reserved_commit" != "$GITHUB_SHA" ]]; then
+  # A release-only rerun can resume after the temporary branch was advanced.
+  is_release_commit "$reserved_commit" || { echo "Source reservation has unexpected commit" >&2; exit 1; }
+  release_commit="$reserved_commit"
+fi
+cleanup() {
+  # Keep the source anchor on failure so a release-only rerun can recover.
+  gh api --method DELETE "$api/git/refs/heads/$SOURCE_BRANCH" --silent ||
+    echo "::warning::Could not remove temporary source branch $SOURCE_BRANCH" >&2
+}
+if [[ "$mode" == --cleanup ]]; then
+  cleanup
+  exit 0
+fi
 info=dist/build-info.txt
 grep -Fxq "tool $tool" "$info"
 grep -Fxq "target $target" "$info"
@@ -43,11 +69,6 @@ lookup() {
     return 2
   fi
 }
-cleanup() {
-  # Keep the source anchor on failure so a release-only rerun can recover.
-  gh api --method DELETE "$api/git/refs/heads/$SOURCE_BRANCH" --silent ||
-    echo "::warning::Could not remove temporary source branch $SOURCE_BRANCH" >&2
-}
 # Validate deliverables before creating a public tag. Flat release asset names.
 case "$target:$tool" in
   entware-aarch64:*|entware-armv7:*)
@@ -66,7 +87,7 @@ case "$target:$tool" in
     ;;
   *) assets=() ;;
 esac
-if (( ${#assets[@]} )); then
+if [[ "$mode" == publish ]] && (( ${#assets[@]} )); then
   for asset in "${assets[@]}"; do
     (cd "$(dirname "$asset")" && sha256sum -- "$(basename "$asset")")
   done > "$RUNNER_TEMP/SHA256SUMS"
@@ -80,9 +101,18 @@ for ((revision=1; revision<=1000; revision++)); do
   if existing="$(lookup "$api/releases/tags/$tag")"; then
     if jq -e --arg marker "$marker" '(.draft == false) and (.body // "" | split("\n") | index($marker) != null)' <<< "$existing" >/dev/null; then
       actual="$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)"
-      [[ "$actual" == "$GITHUB_SHA" ]] || { echo "Matching release has unexpected tag commit" >&2; exit 1; }
+      # Existing releases may tag the build commit directly.
+      if [[ "$actual" != "$GITHUB_SHA" ]]; then
+        is_release_commit "$actual" || {
+          echo "Matching release has unexpected tag commit" >&2; exit 1;
+        }
+      fi
       echo "Reusing existing release $tag (same build identity)"
-      cleanup
+      if [[ "$mode" == --check ]]; then
+        printf '%s\n' 'result=existing-release-verified' >> "$GITHUB_OUTPUT"
+      else
+        cleanup
+      fi
       exit 0
     fi
     continue
@@ -94,17 +124,26 @@ for ((revision=1; revision<=1000; revision++)); do
   else
     [[ $? == 1 ]] || exit 1
   fi
-  if gh api --method POST "$api/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" --silent; then
+  [[ "$mode" != --check ]] || exit 0
+  if [[ -z "$release_commit" ]]; then
+    release_commit="$(gh api --method POST "$api/git/commits" \
+      -f "message=Publish $base (run $GITHUB_RUN_ID, attempt $GITHUB_RUN_ATTEMPT)" \
+      -f "tree=$source_tree" -F "parents[]=$GITHUB_SHA" --jq .sha)"
+    [[ "$release_commit" =~ ^[0-9a-f]{40}$ ]] || { echo "Missing release commit SHA" >&2; exit 1; }
+    # Keep the release commit at a branch tip while the workflow token tags it.
+    gh api --method PATCH "$api/git/refs/heads/$SOURCE_BRANCH" -f "sha=$release_commit" --silent
+  fi
+  if gh api --method POST "$api/git/refs" -f "ref=refs/tags/$tag" -f "sha=$release_commit" --silent; then
     break
   fi
   # A competing build may have just claimed this name. Never force-update.
   if lookup "$api/git/ref/tags/$tag" >/dev/null; then continue; fi
-  echo "Unable to create release tag $tag at $GITHUB_SHA" >&2
+  echo "Unable to create release tag $tag at $release_commit" >&2
   exit 1
 done
 (( revision <= 1000 )) || { echo "No free release revision" >&2; exit 1; }
 actual="$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)"
-[[ "$actual" == "$GITHUB_SHA" ]] || exit 1
+[[ "$actual" == "$release_commit" ]] || { echo "Release tag points to unexpected commit" >&2; exit 1; }
 if (( ${#assets[@]} == 0 )); then
   tar -C dist -czf "$RUNNER_TEMP/$tag.tar.gz" .
   assets=("$RUNNER_TEMP/$tag.tar.gz")
@@ -119,5 +158,5 @@ fi
   printf '\x60\x60\x60\n'
 } > "$RUNNER_TEMP/release-notes.md"
 gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
-  --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md" --latest=false --verify-tag
+  --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md" --latest --verify-tag
 cleanup

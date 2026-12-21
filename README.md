@@ -11,7 +11,9 @@ Use **Actions → Build toolbox tool → Run workflow**. Pick a supported
 **tool / target** combination from the single dropdown. GitHub Actions cannot
 filter a second dropdown dynamically, so only valid combinations are listed.
 The workflow downloads upstream, applies
-`tools/<tool>/custom.patch` when present, builds and uploads artifacts.
+`tools/<tool>/custom.patch` when present, and builds the tool. It uploads
+an Actions artifact unless the build already has a matching published release
+and publishing was requested.
 **No Actions build or release runs on push, PR, tag or release.**
 [Scheduled toolbox builds](.github/workflows/scheduled.yml) dispatches only:
 
@@ -34,6 +36,9 @@ no version is available). Rebuilding the same recorded source, dependency, patch
 and toolbox commit reuses an existing published release; changed inputs use
 `-r2`, `-r3`, etc. without overwriting prior releases. A temporary source branch
 pins the exact toolbox commit while the build runs and is removed after publication.
+New release tags point to an empty child commit created at publishing time. The
+child has the same files as the build commit and gives GitHub a fresh date for
+ordering releases published on different days. Release notes record the build commit.
 Run IDs remain in release notes, not release names.
 Use `upstream_ref` to select a tool revision; for nginx enter an exact release
 such as `1.28.0`, or leave blank for the latest stable release. `mupdf_ref`

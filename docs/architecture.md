@@ -66,8 +66,10 @@ snapshot version), uses it for its binary and deliverables, and never uses Cargo
 placeholder version.
 Use exact refs for reproducibility. After successful compilation the common
 version resolver records `release_version` in `build-info.txt`. The release job
-uses that value and the target to name the release and tag, pins the exact
-build commit via a temporary source branch, and never overwrites prior releases.
+uses that value and the target to name the release and tag. It pins the exact
+build commit via a temporary source branch and tags a newly dated child commit
+with the same Git tree. The workflow records the build commit in the release notes.
+Published tags are never moved.
 Identical recorded inputs reuse a published release; differing inputs receive
 `-r2`, `-r3`, etc.
 
