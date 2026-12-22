@@ -21,7 +21,17 @@ if [[ "$TARGET" == entware-aarch64 || "$TARGET" == entware-armv7 ]]; then
       interpreter=/opt/lib/ld-linux.so.3
       ;;
   esac
-  features=sqlite,vendored_openssl
+  # Vaultwarden 1.38 switched to Rustls/AWS-LC and removed vendored_openssl.
+  # Keep vendored OpenSSL for older upstream refs that still expose the feature.
+  features="$(python3 - "$SRC/Cargo.toml" <<'PY'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as manifest:
+    supported = tomllib.load(manifest).get("features", {})
+print("sqlite,vendored_openssl" if "vendored_openssl" in supported else "sqlite")
+PY
+  )"
   if [[ "$TARGET" == entware-aarch64 ]]; then
     # Carry forward shenv's secure mimalloc build; favor execution speed over size.
     features+=,enable_mimalloc
