@@ -70,8 +70,10 @@ uses that value and the target to name the release and tag. It pins the exact
 build commit via a temporary source branch and tags a newly dated child commit
 with the same Git tree. The workflow records the build commit in the release notes.
 Published tags are never moved.
-Identical recorded inputs reuse a published release; differing inputs receive
-`-r2`, `-r3`, etc.
+The build checks published releases before artifact upload. The release job
+serializes publication per tool and target and repeats the check before tagging.
+Matching ignores legacy `-rN` suffixes and numeric IPK revisions. Build identity
+is recorded for provenance. A tag without a published release remains reserved.
 
 There is one optional `custom.patch` for each project. It is applied once
 to fresh source and never committed back to the upstream repository.

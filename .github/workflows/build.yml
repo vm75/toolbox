@@ -269,6 +269,8 @@ jobs:
   release:
     if: ${{ inputs.publish_release && !inputs.prepare_only }}
     needs: [build, reserve_source]
+    # Serialize the final version check and publication for each tool/target.
+    concurrency: release-${{ inputs.build }}
     runs-on: ubuntu-24.04
     permissions:
       actions: read

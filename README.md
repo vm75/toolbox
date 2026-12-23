@@ -32,9 +32,9 @@ Release titles and Git tags use `toolbox-<tool>-<platform>-<version>_<architectu
 for example `toolbox-nginx-entware-1.30.8-99_aarch64`. Entware uses the primary
 IPK version, including its package revision; Android apps use the upstream tag.
 Native branch builds use a source version plus `-g<commit>` (or `g<commit>` when
-no version is available). Rebuilding the same recorded source, dependency, patch
-and toolbox commit reuses an existing published release; changed inputs use
-`-r2`, `-r3`, etc. without overwriting prior releases. A temporary source branch
+no version is available). Manual and scheduled builds publish each upstream version
+once per tool and target. Changes to toolbox, patches, dependencies or the IPK
+revision alone do not trigger another release. A temporary source branch
 pins the exact toolbox commit while the build runs and is removed after publication.
 New release tags point to an empty child commit created at publishing time. The
 child has the same files as the build commit and gives GitHub a fresh date for

@@ -265,6 +265,49 @@ for target in entware-aarch64 entware-armv7 linux-amd64; do
 done
 grep -Fq 'version="${VW_VERSION:?' tools/vaultwarden/build.sh
 grep -Fq -- '--build-arg "VW_VERSION=$version"' tools/vaultwarden/build.sh
+# Exercise both publication gates without a token or a live repository.
+(
+  mkdir -p "$tmp/publish/dist"
+  cd "$tmp/publish"
+  export GITHUB_REPOSITORY=test/toolbox GITHUB_RUN_ID=1 GITHUB_RUN_ATTEMPT=1
+  export GITHUB_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa SOURCE_BRANCH=toolbox-builds/r1-a1
+  export RUNNER_TEMP="$PWD" GITHUB_OUTPUT="$PWD/output"
+  gh() {
+    case "$*" in
+      "api repos/test/toolbox/git/ref/heads/"*) echo "$GITHUB_SHA" ;;
+      "api repos/test/toolbox/git/commits/"*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+      "api --paginate repos/test/toolbox/releases?per_page=100")
+        [[ -z "${FAIL_LIST:-}" ]] || return 1
+        echo '[{"draft":true,"tag_name":"toolbox-nginx-entware-1.30.10-99_aarch64"}]'
+        echo '[{"draft":false,"tag_name":"toolbox-nginx-entware-1.30.9-99_aarch64-r3"},
+               {"draft":false,"tag_name":"toolbox-librera-android-10.1.14_arm64"}]'
+        ;;
+      "api --method DELETE repos/test/toolbox/git/refs/heads/$SOURCE_BRANCH --silent") touch cleaned ;;
+      *) echo "Unexpected GitHub call: $*" >&2; return 1 ;;
+    esac
+  }
+  export -f gh
+  check_version() {
+    export SELECTED_TOOL="$1" SELECTED_TARGET="$2"
+    printf 'tool %s\ntarget %s\nrelease_version %s\n' "$1" "$2" "$3" > dist/build-info.txt
+    : > "$GITHUB_OUTPUT"
+    bash "$root/scripts/publish-release.sh" --check
+    [[ "$(cat "$GITHUB_OUTPUT")" == "$4" ]]
+  }
+  check_version nginx entware-aarch64 1.30.9-99 result=existing-release-verified
+  check_version nginx entware-aarch64 1.30.9-100 result=existing-release-verified
+  bash "$root/scripts/publish-release.sh"
+  [[ -f cleaned ]]
+  check_version nginx entware-armv7 1.30.9-99 ''
+  check_version nginx entware-aarch64 1.30.10-99 ''
+  check_version vaultwarden entware-aarch64 1.30.9-99 ''
+  check_version librera android-arm64 10.1.14 result=existing-release-verified
+  check_version librera android-arm64 10.1.14-gabc123 ''
+  if FAIL_LIST=1 bash "$root/scripts/publish-release.sh" --check; then
+    echo "Failed release lookup treated as an unpublished version" >&2; exit 1
+  fi
+)
+
 # nginx is not a Git checkout: validate the shared ref as X.Y.Z even when
 # prepare_only avoids downloading source or building packages.
 TOOLBOX_PREPARE_ONLY=1 TOOLBOX_WORKDIR="$tmp/nginx-prepare" \

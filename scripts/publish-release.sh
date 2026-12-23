@@ -45,6 +45,32 @@ version="${versions[0]}"
 platform="${target%-*}" arch="${target##*-}"
 base="toolbox-$tool-$platform-${version}_$arch"
 git check-ref-format "refs/tags/$base"
+# Match published versions across old -rN tags and Entware package revisions.
+# Keep the version literal, including any snapshot commit or prerelease suffix.
+upstream="$version"
+suffix="^${arch}(-r[0-9]+)?$"
+if [[ "$platform" == entware ]]; then
+  [[ "$version" =~ ^(.+)-[0-9]+$ ]] || { echo "Missing IPK revision" >&2; exit 1; }
+  upstream="${BASH_REMATCH[1]}"
+  suffix="^[0-9]+_${arch}(-r[0-9]+)?$"
+  prefix="toolbox-$tool-$platform-$upstream-"
+else
+  prefix="toolbox-$tool-$platform-${upstream}_"
+fi
+published="$(gh api --paginate "$api/releases?per_page=100" |
+  jq -r '.[] | select(.draft == false) | .tag_name')"
+while IFS= read -r existing; do
+  [[ "$existing" == "$prefix"* && "${existing#"$prefix"}" =~ $suffix ]] || continue
+  echo "Skipping publication of $tool $upstream for $target (already released as $existing)"
+  if [[ "$mode" == --check ]]; then
+    echo 'result=existing-release-verified' >> "$GITHUB_OUTPUT"
+  else
+    cleanup
+  fi
+  exit 0
+done <<< "$published"
+[[ "$mode" != --check ]] || exit 0
+
 # Source/patch/dependency identity, including the exact toolbox recipe commit.
 # Ignore how an identical upstream commit was selected (branch vs tag).
 identity="$(
@@ -87,7 +113,7 @@ case "$target:$tool" in
     ;;
   *) assets=() ;;
 esac
-if [[ "$mode" == publish ]] && (( ${#assets[@]} )); then
+if (( ${#assets[@]} )); then
   for asset in "${assets[@]}"; do
     (cd "$(dirname "$asset")" && sha256sum -- "$(basename "$asset")")
   done > "$RUNNER_TEMP/SHA256SUMS"
@@ -98,33 +124,11 @@ fi
 for ((revision=1; revision<=1000; revision++)); do
   tag="$base"
   (( revision == 1 )) || tag="$base-r$revision"
-  if existing="$(lookup "$api/releases/tags/$tag")"; then
-    if jq -e --arg marker "$marker" '(.draft == false) and (.body // "" | split("\n") | index($marker) != null)' <<< "$existing" >/dev/null; then
-      actual="$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)"
-      # Existing releases may tag the build commit directly.
-      if [[ "$actual" != "$GITHUB_SHA" ]]; then
-        is_release_commit "$actual" || {
-          echo "Matching release has unexpected tag commit" >&2; exit 1;
-        }
-      fi
-      echo "Reusing existing release $tag (same build identity)"
-      if [[ "$mode" == --check ]]; then
-        printf '%s\n' 'result=existing-release-verified' >> "$GITHUB_OUTPUT"
-      else
-        cleanup
-      fi
-      exit 0
-    fi
-    continue
-  else
-    [[ $? == 1 ]] || exit 1
-  fi
   if lookup "$api/git/ref/tags/$tag" >/dev/null; then
     continue
   else
     [[ $? == 1 ]] || exit 1
   fi
-  [[ "$mode" != --check ]] || exit 0
   if [[ -z "$release_commit" ]]; then
     release_commit="$(gh api --method POST "$api/git/commits" \
       -f "message=Publish $base (run $GITHUB_RUN_ID, attempt $GITHUB_RUN_ATTEMPT)" \
